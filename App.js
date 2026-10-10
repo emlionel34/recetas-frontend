@@ -19,6 +19,7 @@ import UserAdminPanel from './components/UserAdminPanel';
 import RecipeEditForm from './components/RecipeEditForm';
 import AppTitle from './components/AppTitle';
 import { pedir } from './services/api';
+import { loginConServicio } from './services/loginSocial';
 import { temas } from './theme';
 
 export default function App() {
@@ -168,6 +169,39 @@ export default function App() {
       setNombreRegistro('');
       setContraseña('');
       setModoRegistro(false);
+    } catch (error) {
+      errorDeRed(error);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  // Inicia sesión con un servicio externo (Discord): el servidor devuelve un token
+  const entrarConServicio = async (servicio) => {
+    try {
+      setCargando(true);
+
+      const { token: nuevoToken, error, cancelado } = await loginConServicio(servicio);
+
+      if (cancelado) {
+        return;
+      }
+
+      if (error || !nuevoToken) {
+        Alert.alert('Error', error || 'No se pudo iniciar sesión');
+        return;
+      }
+
+      // Con el token, la app pide los datos del usuario que entró
+      const { ok, datos } = await pedir('/api/auth/me', { token: nuevoToken });
+
+      if (!ok) {
+        Alert.alert('Error', datos.error || 'No se pudo iniciar sesión');
+        return;
+      }
+
+      setToken(nuevoToken);
+      setUsuarioLogueado(datos.usuario);
     } catch (error) {
       errorDeRed(error);
     } finally {
@@ -619,6 +653,7 @@ export default function App() {
           setContraseña={setContraseña}
           cargando={cargando}
           onEnviar={modoRegistro ? registrarse : iniciarSesion}
+          onEntrarConServicio={entrarConServicio}
           tema={tema}
         />
       </View>
