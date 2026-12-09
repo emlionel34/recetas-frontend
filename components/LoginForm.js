@@ -6,7 +6,6 @@ import { temas } from '../theme';
 // Servicios externos para entrar. Para sumar uno nuevo, se agrega una línea acá.
 const SERVICIOS = [
   { id: 'google', nombre: 'Google', color: '#DB4437' },
-  { id: 'facebook', nombre: 'Facebook', color: '#1877F2' },
   { id: 'discord', nombre: 'Discord', color: '#5865F2' },
   { id: 'github', nombre: 'GitHub', color: '#24292F' },
 ];
