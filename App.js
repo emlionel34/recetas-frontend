@@ -1,11 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
 
 import {
-  Alert,
+  Platform,
+  RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
   ScrollView,
 } from 'react-native';
@@ -18,13 +19,20 @@ import LoginForm from './components/LoginForm';
 import UserAdminPanel from './components/UserAdminPanel';
 import RecipeEditForm from './components/RecipeEditForm';
 import AppTitle from './components/AppTitle';
+import BuscadorRecetas from './components/BuscadorRecetas';
 import { pedir } from './services/api';
 import { loginConServicio } from './services/loginSocial';
+import { Alert } from './utils/alerta';
+import { buscarRecetas } from './utils/buscador';
 import { temas } from './theme';
 
 export default function App() {
   // Referencia a la lista, para subir hasta arriba después de crear una receta
   const scrollRef = useRef(null);
+
+  // Columnas de recetas según el ancho de la pantalla: 1 en celular, 2 o 3 en pantallas grandes
+  const { width: anchoPantalla } = useWindowDimensions();
+  const columnas = anchoPantalla >= 1100 ? 3 : anchoPantalla >= 700 ? 2 : 1;
 
   const [usuarioLogueado, setUsuarioLogueado] = useState(null);
   const [token, setToken] = useState(null);
@@ -45,6 +53,7 @@ export default function App() {
 
   const [modoOscuro, setModoOscuro] = useState(true);
   const [favoritos, setFavoritos] = useState([]);
+  const [actualizando, setActualizando] = useState(false);
   const [soloFavoritos, setSoloFavoritos] = useState(false);
   const [soloPendientes, setSoloPendientes] = useState(false);
 
@@ -60,36 +69,51 @@ export default function App() {
     Alert.alert('Error', 'No se pudo conectar con el servidor');
   };
 
-  // Cuando hay token, pide las recetas y los favoritos al servidor
+  // Pide al servidor las recetas y los favoritos del usuario
+  const cargarDatos = async () => {
+    try {
+      const recetasRespuesta = await pedir('/api/recipes', { token });
+
+      if (recetasRespuesta.ok) {
+        setRecetas(recetasRespuesta.datos);
+      }
+
+      const favoritosRespuesta = await pedir('/api/favorites', { token });
+
+      if (favoritosRespuesta.ok) {
+        setFavoritos(
+          favoritosRespuesta.datos.map((receta) => receta.id_receta)
+        );
+      }
+    } catch (error) {
+      console.log('ERROR AL CARGAR DATOS:', error);
+    }
+  };
+
+  // Cuando hay token, carga los datos y los vuelve a pedir cada 15 segundos.
+  // Así lo que hace otro usuario en otro dispositivo (por ejemplo, el administrador
+  // aprobando una receta) aparece solo, sin volver a entrar.
   useEffect(() => {
     if (!token) return;
 
-    const cargarDatos = async () => {
-      try {
-        const recetasRespuesta = await pedir('/api/recipes', { token });
-
-        if (recetasRespuesta.ok) {
-          setRecetas(recetasRespuesta.datos);
-        }
-
-        const favoritosRespuesta = await pedir('/api/favorites', { token });
-
-        if (favoritosRespuesta.ok) {
-          setFavoritos(
-            favoritosRespuesta.datos.map((receta) => receta.id_receta)
-          );
-        }
-      } catch (error) {
-        console.log('ERROR AL CARGAR DATOS:', error);
-      }
-    };
-
     cargarDatos();
+
+    const reloj = setInterval(cargarDatos, 15000);
+
+    return () => clearInterval(reloj);
   }, [token]);
 
-  // Filtra por búsqueda y, si corresponde, solo las favoritas
-  const recetasFiltradas = recetas.filter((receta) =>
-    receta.nombre.toLowerCase().includes(busqueda.toLowerCase()) &&
+  // Gesto de "deslizar hacia abajo para actualizar" (en el celular)
+  const actualizar = async () => {
+    setActualizando(true);
+    await cargarDatos();
+    setActualizando(false);
+  };
+
+  // Busca (tolera tildes y errores de tipeo) y, si corresponde, deja solo favoritas o pendientes
+  const resultadoBusqueda = buscarRecetas(recetas, busqueda);
+
+  const recetasFiltradas = resultadoBusqueda.exactas.filter((receta) =>
     (!soloFavoritos || favoritos.includes(receta.id_receta)) &&
     (!soloPendientes || receta.aprobada === false)
   );
@@ -176,23 +200,17 @@ export default function App() {
     }
   };
 
-  // Inicia sesión con un servicio externo (Discord): el servidor devuelve un token
-  const entrarConServicio = async (servicio) => {
+  // Termina el acceso con un servicio externo: con el token que dio el servidor,
+  // pide los datos del usuario y entra
+  const finalizarLoginSocial = async (nuevoToken, errorDelServicio) => {
     try {
       setCargando(true);
 
-      const { token: nuevoToken, error, cancelado } = await loginConServicio(servicio);
-
-      if (cancelado) {
+      if (errorDelServicio || !nuevoToken) {
+        Alert.alert('Error', errorDelServicio || 'No se pudo iniciar sesión');
         return;
       }
 
-      if (error || !nuevoToken) {
-        Alert.alert('Error', error || 'No se pudo iniciar sesión');
-        return;
-      }
-
-      // Con el token, la app pide los datos del usuario que entró
       const { ok, datos } = await pedir('/api/auth/me', { token: nuevoToken });
 
       if (!ok) {
@@ -208,6 +226,39 @@ export default function App() {
       setCargando(false);
     }
   };
+
+  // Inicia sesión con Google, GitHub o Discord
+  const entrarConServicio = async (servicio) => {
+    try {
+      const { token: nuevoToken, error, cancelado, redirigiendo } =
+        await loginConServicio(servicio);
+
+      // En la web la página entera se va al servicio y vuelve sola
+      if (cancelado || redirigiendo) {
+        return;
+      }
+
+      await finalizarLoginSocial(nuevoToken, error);
+    } catch (error) {
+      errorDeRed(error);
+    }
+  };
+
+  // En la web, el servidor vuelve a la página con ?token=... (o ?error=...)
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+
+    const parametros = new URLSearchParams(window.location.search);
+    const tokenWeb = parametros.get('token');
+    const errorWeb = parametros.get('error');
+
+    if (!tokenWeb && !errorWeb) return;
+
+    // Limpia la dirección para que el token no quede a la vista
+    window.history.replaceState({}, '', window.location.pathname);
+
+    finalizarLoginSocial(tokenWeb, errorWeb);
+  }, []);
 
   // Borra la sesión y vuelve al login
   const cerrarSesion = () => {
@@ -480,149 +531,165 @@ export default function App() {
         style={{ flex: 1, backgroundColor: tema.fondo }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
+        refreshControl={
+          <RefreshControl refreshing={actualizando} onRefresh={actualizar} />
+        }
       >
-        <View style={[styles.container, { backgroundColor: tema.fondo }]}>
+        <View
+          style={[
+            styles.container,
+            { backgroundColor: tema.fondo, maxWidth: columnas === 1 ? 600 : 1200 },
+          ]}
+        >
           <StatusBar style={modoOscuro ? 'light' : 'dark'} />
 
-          {botonTema}
+          <View style={styles.columnaCentral}>
+            {botonTema}
 
-          <AppTitle tema={tema} />
+            <AppTitle tema={tema} />
 
-          <Text style={[styles.subtitle, { color: tema.textoSuave }]}>
-            Hola, {usuarioLogueado.nombre}
-          </Text>
-
-          <TextInput
-            style={styles.input}
-            placeholder="Buscar recetas..."
-            placeholderTextColor="#999"
-            value={busqueda}
-            onChangeText={setBusqueda}
-          />
-
-          <Text style={[styles.homeText, { color: tema.texto }]}>
-            {tituloPanel[rol]}
-          </Text>
-
-          <Text style={[styles.sectionTitle, { color: tema.texto }]}>
-            {soloPendientes ? 'Posteos pendientes' : soloFavoritos ? 'Mis favoritos' : 'Recetas en tendencia'}
-          </Text>
-
-          {rol === 3 && (
-            <TouchableOpacity
-              style={styles.button}
-              onPress={() =>
-                mostrandoUsuarios ? setMostrandoUsuarios(false) : abrirUsuarios()
-              }
-            >
-              <Text style={styles.buttonText}>
-                {mostrandoUsuarios ? 'Ocultar usuarios' : 'Administrar usuarios'}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {rol === 3 && mostrandoUsuarios && (
-            <UserAdminPanel
-              usuarios={usuarios}
-              tema={tema}
-              cambiarRolUsuario={cambiarRolUsuario}
-              eliminarUsuario={eliminarUsuario}
-            />
-          )}
-
-          {rol === 3 && (
-            <TouchableOpacity
-              style={[styles.button, styles.botonSeparado]}
-              onPress={() => setSoloPendientes(!soloPendientes)}
-            >
-              <Text style={styles.buttonText}>
-                {soloPendientes
-                  ? 'Ver todas las recetas'
-                  : `Posteos pendientes (${recetas.filter((r) => r.aprobada === false).length})`}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {soloFavoritos && recetasFiltradas.length === 0 && (
             <Text style={[styles.subtitle, { color: tema.textoSuave }]}>
-              Todavía no tenés recetas favoritas
+              Hola, {usuarioLogueado.nombre}
             </Text>
-          )}
 
-          {recetasFiltradas.map((receta) => (
-            mostrandoEdicion && recetaEditando && recetaEditando.id_receta === receta.id_receta ? (
-              <RecipeEditForm
-                key={receta.id_receta}
-                receta={recetaEditando}
+            <BuscadorRecetas
+              busqueda={busqueda}
+              setBusqueda={setBusqueda}
+              resultado={resultadoBusqueda}
+              tema={tema}
+            />
+
+            <Text style={[styles.homeText, { color: tema.texto }]}>
+              {tituloPanel[rol]}
+            </Text>
+
+            <Text style={[styles.sectionTitle, { color: tema.texto }]}>
+              {soloPendientes ? 'Posteos pendientes' : soloFavoritos ? 'Mis favoritos' : 'Recetas en tendencia'}
+            </Text>
+
+            {rol === 3 && (
+              <TouchableOpacity
+                style={styles.button}
+                onPress={() =>
+                  mostrandoUsuarios ? setMostrandoUsuarios(false) : abrirUsuarios()
+                }
+              >
+                <Text style={styles.buttonText}>
+                  {mostrandoUsuarios ? 'Ocultar usuarios' : 'Administrar usuarios'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {rol === 3 && mostrandoUsuarios && (
+              <UserAdminPanel
+                usuarios={usuarios}
                 tema={tema}
-                setReceta={setRecetaEditando}
-                guardarCambios={actualizarReceta}
-                cancelar={() => {
-                  setRecetaEditando(null);
-                  setMostrandoEdicion(false);
-                }}
+                cambiarRolUsuario={cambiarRolUsuario}
+                eliminarUsuario={eliminarUsuario}
               />
-            ) : (
-            <RecipeCard
-              key={receta.id_receta}
-              receta={receta}
-              editarReceta={editarReceta}
-              eliminarReceta={eliminarReceta}
-              puedeModificar={puedeModificar(receta)}
-              esFavorito={favoritos.includes(receta.id_receta)}
-              toggleFavorito={toggleFavorito}
-              esAdmin={rol === 3}
-              aprobarReceta={aprobarReceta}
-              tema={tema}
-            />
-            )
-          ))}
+            )}
 
-          {puedeCrear && !mostrandoFormulario && (
-            <TouchableOpacity
-              style={styles.button}
-              onPress={() => setMostrandoFormulario(true)}
-            >
-              <Text style={styles.buttonText}>
-                Crear receta
+            {rol === 3 && (
+              <TouchableOpacity
+                style={[styles.button, styles.botonSeparado]}
+                onPress={() => setSoloPendientes(!soloPendientes)}
+              >
+                <Text style={styles.buttonText}>
+                  {soloPendientes
+                    ? 'Ver todas las recetas'
+                    : `Posteos pendientes (${recetas.filter((r) => r.aprobada === false).length})`}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {soloFavoritos && recetasFiltradas.length === 0 && !resultadoBusqueda.hayBusqueda && (
+              <Text style={[styles.subtitle, { color: tema.textoSuave }]}>
+                Todavía no tenés recetas favoritas
               </Text>
-            </TouchableOpacity>
-          )}
+            )}
+          </View>
 
-          {mostrandoFormulario && (
-            <RecipeForm
-              nombreReceta={nombreReceta}
-              descripcionReceta={descripcionReceta}
-              setNombreReceta={setNombreReceta}
-              setDescripcionReceta={setDescripcionReceta}
-              ingredientesReceta={ingredientesReceta}
-              setIngredientesReceta={setIngredientesReceta}
-              imagenReceta={imagenReceta}
-              setImagenReceta={setImagenReceta}
-              crearReceta={crearReceta}
-              cerrarFormulario={() => setMostrandoFormulario(false)}
-              tema={tema}
-            />
-          )}
+          <View style={[styles.rejilla, columnas > 1 && { columnGap: 16 }]}>
+            {recetasFiltradas.map((receta) => (
+              <View
+                key={receta.id_receta}
+                style={{ width: columnas === 1 ? '100%' : `${100 / columnas - 2}%` }}
+              >
+                {mostrandoEdicion && recetaEditando && recetaEditando.id_receta === receta.id_receta ? (
+                  <RecipeEditForm
+                    receta={recetaEditando}
+                    tema={tema}
+                    setReceta={setRecetaEditando}
+                    guardarCambios={actualizarReceta}
+                    cancelar={() => {
+                      setRecetaEditando(null);
+                      setMostrandoEdicion(false);
+                    }}
+                  />
+                ) : (
+                  <RecipeCard
+                    receta={receta}
+                    editarReceta={editarReceta}
+                    eliminarReceta={eliminarReceta}
+                    puedeModificar={puedeModificar(receta)}
+                    esFavorito={favoritos.includes(receta.id_receta)}
+                    toggleFavorito={toggleFavorito}
+                    esAdmin={rol === 3}
+                    aprobarReceta={aprobarReceta}
+                    tema={tema}
+                  />
+                )}
+              </View>
+            ))}
+          </View>
 
-          <View style={[styles.footer, { backgroundColor: tema.pie }]}>
-            <TouchableOpacity
-              style={styles.footerButton}
-              onPress={() => setSoloFavoritos(!soloFavoritos)}
-            >
-              <Text style={styles.footerButtonText}>
-                {soloFavoritos ? 'Ver todas' : 'Mis favoritos'}
-              </Text>
-            </TouchableOpacity>
+          <View style={styles.columnaCentral}>
+            {puedeCrear && !mostrandoFormulario && (
+              <TouchableOpacity
+                style={styles.button}
+                onPress={() => setMostrandoFormulario(true)}
+              >
+                <Text style={styles.buttonText}>
+                  Crear receta
+                </Text>
+              </TouchableOpacity>
+            )}
 
-            <TouchableOpacity
-              style={[styles.footerButton, styles.footerButtonSalir]}
-              onPress={cerrarSesion}
-            >
-              <Text style={styles.footerButtonText}>
-                Cerrar sesión
-              </Text>
-            </TouchableOpacity>
+            {mostrandoFormulario && (
+              <RecipeForm
+                nombreReceta={nombreReceta}
+                descripcionReceta={descripcionReceta}
+                setNombreReceta={setNombreReceta}
+                setDescripcionReceta={setDescripcionReceta}
+                ingredientesReceta={ingredientesReceta}
+                setIngredientesReceta={setIngredientesReceta}
+                imagenReceta={imagenReceta}
+                setImagenReceta={setImagenReceta}
+                crearReceta={crearReceta}
+                cerrarFormulario={() => setMostrandoFormulario(false)}
+                tema={tema}
+              />
+            )}
+
+            <View style={[styles.footer, { backgroundColor: tema.pie }]}>
+              <TouchableOpacity
+                style={styles.footerButton}
+                onPress={() => setSoloFavoritos(!soloFavoritos)}
+              >
+                <Text style={styles.footerButtonText}>
+                  {soloFavoritos ? 'Ver todas' : 'Mis favoritos'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.footerButton, styles.footerButtonSalir]}
+                onPress={cerrarSesion}
+              >
+                <Text style={styles.footerButtonText}>
+                  Cerrar sesión
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -674,23 +741,24 @@ const styles = StyleSheet.create({
     paddingTop: 60,
   },
 
+  // Columna angosta y centrada para el título, los botones y los formularios
+  columnaCentral: {
+    width: '100%',
+    maxWidth: 600,
+    alignItems: 'center',
+  },
+
+  // Recetas una al lado de la otra cuando la pantalla es ancha
+  rejilla: {
+    width: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+
   subtitle: {
     fontSize: 16,
     color: '#bbbbbb',
     marginBottom: 35,
-  },
-
-  input: {
-    width: '100%',
-    height: 50,
-    backgroundColor: '#ffffff',
-    borderRadius: 10,
-    paddingHorizontal: 15,
-    marginBottom: 15,
-    fontSize: 16,
-    color: '#222222',
-    borderWidth: 1,
-    borderColor: '#d9cdbb',
   },
 
   button: {

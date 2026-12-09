@@ -2,7 +2,6 @@
   "expo": {
     "name": "Recetas",
     "slug": "fronted",
-    "scheme": "recetas",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -13,7 +12,7 @@
     "android": {
       "package": "com.emiliano.recetas",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#E67E22",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -23,13 +22,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-sharing",
-      "expo-web-browser"
-    ],
-    "extra": {
-      "eas": {
-        "projectId": "9a83f56f-cd58-49a5-b9c6-0d3ea9b729d0"
-      }
-    }
+      "expo-sharing"
+    ]
   }
 }
