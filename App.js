@@ -103,14 +103,14 @@ export default function App() {
     return () => clearInterval(reloj);
   }, [token]);
 
-  // Gesto de "deslizar hacia abajo para actualizar" (en el celular)
+  // Gesto de "deslizar hacia abajo para actualizar" (celular)
   const actualizar = async () => {
     setActualizando(true);
     await cargarDatos();
     setActualizando(false);
   };
 
-  // Busca (tolera tildes y errores de tipeo) y, si corresponde, deja solo favoritas o pendientes
+  // Busca y si corresponde, deja solo favoritas o pendientes
   const resultadoBusqueda = buscarRecetas(recetas, busqueda);
 
   const recetasFiltradas = resultadoBusqueda.exactas.filter((receta) =>
@@ -118,7 +118,7 @@ export default function App() {
     (!soloPendientes || receta.aprobada === false)
   );
 
-  // Colores según el modo elegido (ver theme.js)
+  // Colores según el modo elegido
   const tema = modoOscuro ? temas.oscuro : temas.claro;
 
   const botonTema = (
