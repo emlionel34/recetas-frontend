@@ -5,11 +5,9 @@ import * as WebBrowser from 'expo-web-browser';
 import { API_URL } from '../config';
 
 // Inicia sesión con un servicio externo ('google', 'github' o 'discord').
-//
-// Cómo funciona:
-//  1. Se abre el navegador en la dirección de nuestro servidor.
-//  2. El servidor manda al usuario al servicio (Google, GitHub o Discord) para que autorice.
-//  3. El servidor verifica quién es y vuelve a la app con un token.
+// Se abre el navegador en la dirección del servidor.
+// El servidor manda al usuario al servicio (Google, GitHub o Discord) para que autorice.
+// El servidor verifica quién es y vuelve a la app con un token.
 //
 // Devuelve { token }, { error }, { cancelado: true } o, en la web, { redirigiendo: true }
 // (la página entera se va al servicio y vuelve a la raíz con ?token=...).
