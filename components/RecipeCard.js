@@ -38,7 +38,7 @@ export default function RecipeCard({
   const [falloImagen, setFalloImagen] = useState(false);
   const mostrarFoto = receta.imagen && !falloImagen;
 
-  // Si cambia el enlace de la imagen (por ejemplo al editar), se vuelve a intentar cargarla
+  // Si cambia el enlace de la imagen, se vuelve a intentar cargarla
   useEffect(() => {
     setFalloImagen(false);
   }, [receta.imagen]);
@@ -191,7 +191,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
 
-  // La altura se calcula según el ancho (proporción 16:10), así se adapta a cualquier pantalla
+  // La altura se calcula según el ancho así se adapta a cualquier pantalla
   image: {
     width: '100%',
     aspectRatio: 16 / 10,
