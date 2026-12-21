@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import {
   Image,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -49,12 +49,14 @@ export default function RecipeCard({
   aprobarReceta,
   tema = temas.oscuro,
 }: RecipeCardProps) {
+  const { height: altoPantalla } = useWindowDimensions();
   const [falloImagen, setFalloImagen] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
 
   const mostrarFoto = Boolean(receta.imagen) && !falloImagen;
   const hayMas = esLargo(receta.ingredientes) || esLargo(receta.descripcion);
   const colorRespaldo = COLORES[Number(receta.id_receta ?? receta.id ?? 0) % COLORES.length];
+  const altoMaximoModal = Math.round(altoPantalla * 0.84);
 
   useEffect(() => {
     setFalloImagen(false);
@@ -170,22 +172,24 @@ export default function RecipeCard({
       <Modal
         visible={modalVisible}
         transparent
-        animationType="fade"
+        animationType="none"
         onRequestClose={() => setModalVisible(false)}
       >
-        <Pressable
-          style={styles.modalBackdrop}
-          onPress={() => setModalVisible(false)}
-        >
+        <View style={styles.modalBackdrop}>
           <View
-            style={[styles.modalCard, { backgroundColor: tema.tarjeta }]}
-            onStartShouldSetResponder={() => true}
+            style={[
+              styles.modalCard,
+              { backgroundColor: tema.tarjeta, maxHeight: altoMaximoModal },
+            ]}
           >
             <ScrollView
               style={styles.modalScroll}
               contentContainerStyle={styles.modalScrollContent}
               showsVerticalScrollIndicator={true}
+              bounces={false}
+              overScrollMode="never"
               nestedScrollEnabled={true}
+              scrollEventThrottle={16}
               keyboardShouldPersistTaps="handled"
             >
               {mostrarFoto ? (
@@ -226,7 +230,7 @@ export default function RecipeCard({
               <Text style={styles.buttonText}>Cerrar</Text>
             </TouchableOpacity>
           </View>
-        </Pressable>
+        </View>
       </Modal>
     </>
   );
@@ -355,8 +359,6 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 680,
-    maxHeight: '86%',
-    flexShrink: 1,
     alignSelf: 'center',
     borderRadius: 18,
     padding: 16,
