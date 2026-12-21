@@ -32,6 +32,7 @@ const armarHtml = (receta: RecetaPdf): string => {
     <html>
       <head>
         <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>${escapar(receta.nombre || 'Receta')}</title>
         <style>
           @page { margin: 18mm; }
@@ -83,6 +84,26 @@ const armarHtml = (receta: RecetaPdf): string => {
   `;
 };
 
+const abrirEnPestanaParaImprimir = (html: string): boolean => {
+  if (typeof window === 'undefined' || typeof Blob === 'undefined') {
+    return false;
+  }
+
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const ventana = window.open(url, '_blank', 'noopener,noreferrer');
+
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 60_000);
+
+  if (!ventana) {
+    return false;
+  }
+
+  return true;
+};
+
 const imprimirSoloRecetaEnWeb = (html: string): Promise<void> =>
   new Promise((resolve, reject) => {
     if (typeof document === 'undefined') {
@@ -94,43 +115,58 @@ const imprimirSoloRecetaEnWeb = (html: string): Promise<void> =>
     iframe.style.position = 'fixed';
     iframe.style.right = '0';
     iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
+    iframe.style.opacity = '0.01';
     iframe.style.border = '0';
     iframe.setAttribute('aria-hidden', 'true');
 
     document.body.appendChild(iframe);
 
+    let resuelto = false;
     const limpiar = () => {
       setTimeout(() => {
         if (iframe.parentNode) {
           iframe.parentNode.removeChild(iframe);
         }
-      }, 500);
+      }, 800);
     };
 
     const doc = iframe.contentWindow?.document;
-    if (!doc || !iframe.contentWindow) {
+    const win = iframe.contentWindow;
+    if (!doc || !win) {
       limpiar();
       reject(new Error('No se pudo inicializar el marco de impresión'));
       return;
     }
 
-    doc.open();
-    doc.write(html);
-    doc.close();
+    const timeout = setTimeout(() => {
+      if (!resuelto) {
+        resuelto = true;
+        limpiar();
+        reject(new Error('Tiempo de espera agotado al imprimir en web'));
+      }
+    }, 2500);
 
     iframe.onload = () => {
+      if (resuelto) return;
+      clearTimeout(timeout);
       try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
+        win.focus();
+        win.print();
+        resuelto = true;
         limpiar();
         resolve();
       } catch (err) {
+        resuelto = true;
         limpiar();
         reject(err);
       }
     };
+
+    doc.open();
+    doc.write(html);
+    doc.close();
   });
 
 // Genera el PDF y abre el menú para compartir o guardar.
@@ -139,7 +175,17 @@ export const descargarPdf = async (receta: RecetaPdf): Promise<void> => {
     const html = armarHtml(receta);
 
     if (Platform.OS === 'web') {
-      await imprimirSoloRecetaEnWeb(html);
+      try {
+        await imprimirSoloRecetaEnWeb(html);
+      } catch {
+        const abrio = abrirEnPestanaParaImprimir(html);
+        if (!abrio) {
+          Alert.alert(
+            'Aviso',
+            'Permití las ventanas emergentes en el navegador para ver o guardar la receta.'
+          );
+        }
+      }
       return;
     }
 
