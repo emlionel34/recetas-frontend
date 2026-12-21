@@ -177,11 +177,17 @@ export default function RecipeCard({
           style={styles.modalBackdrop}
           onPress={() => setModalVisible(false)}
         >
-          <Pressable
+          <View
             style={[styles.modalCard, { backgroundColor: tema.tarjeta }]}
-            onPress={() => {}}
+            onStartShouldSetResponder={() => true}
           >
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalScrollContent}
+              showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
+              keyboardShouldPersistTaps="handled"
+            >
               {mostrarFoto ? (
                 <Image
                   source={{ uri: receta.imagen }}
@@ -211,15 +217,15 @@ export default function RecipeCard({
               <Text style={[styles.description, { color: tema.tarjetaDescripcion }]}>
                 {receta.descripcion}
               </Text>
-
-              <TouchableOpacity
-                style={styles.closeButton}
-                onPress={() => setModalVisible(false)}
-              >
-                <Text style={styles.buttonText}>Cerrar</Text>
-              </TouchableOpacity>
             </ScrollView>
-          </Pressable>
+
+            <TouchableOpacity
+              style={styles.closeButton}
+              onPress={() => setModalVisible(false)}
+            >
+              <Text style={styles.buttonText}>Cerrar</Text>
+            </TouchableOpacity>
+          </View>
         </Pressable>
       </Modal>
     </>
@@ -350,9 +356,18 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 680,
     maxHeight: '86%',
+    flexShrink: 1,
     alignSelf: 'center',
     borderRadius: 18,
     padding: 16,
+    overflow: 'hidden',
+  },
+  modalScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  modalScrollContent: {
+    paddingBottom: 8,
   },
   modalImage: {
     width: '100%',
@@ -365,6 +380,6 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 10,
     alignItems: 'center',
-    marginTop: 18,
+    marginTop: 12,
   },
 });
